@@ -999,10 +999,11 @@ export const fromTypes =
 					: ''
 
 				let distDir = join(tmpRoot, 'dist')
-				// Explicit rootDir: TypeScript 6.0+ no longer infers it when
-				// emitting declarations with an outDir, and errors instead of
-				// emitting. projectRoot contains the target file and its imports.
-				let rootDir = projectRoot
+				// TypeScript 6.0+ requires rootDir. A file outside it, eg. reached by
+				// tsconfig `paths`, gets its declaration written beside its source
+				let rootDir = /^[A-Za-z]:[\\/]/.test(src)
+					? src.slice(0, 2) + '/'
+					: '/'
 
 				// Convert Windows path to Unix for TypeScript CLI
 				if (
@@ -1069,24 +1070,22 @@ export const fromTypes =
 							: overrideOutputPath(tmpRoot)
 						: undefined) ??
 					join(
-						tmpRoot,
-						'dist',
-						// remove leading like src or something similar
-						fileName.slice(fileName.indexOf('/') + 1)
+						distDir,
+						src.slice(rootDir.length).replace(/\.tsx?$/, '.d.ts')
 					)
 
 				let existed = fs.existsSync(targetFile)
 
-				if (!existed && !overrideOutputPath) {
-					targetFile = join(
-						tmpRoot,
-						'dist',
-						// use original file name as-is eg. in monorepo
+				// `compilerOptions` may set its own rootDir
+				if (!existed && !overrideOutputPath)
+					for (const guess of [
+						fileName.slice(fileName.indexOf('/') + 1),
 						fileName
-					)
-
-					existed = fs.existsSync(targetFile)
-				}
+					]) {
+						targetFile = join(tmpRoot, 'dist', guess)
+						existed = fs.existsSync(targetFile)
+						if (existed) break
+					}
 
 				if (!existed) {
 					fs.rmSync(join(tmpRoot, 'tsconfig.json'))

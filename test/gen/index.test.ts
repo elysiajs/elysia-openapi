@@ -1610,3 +1610,26 @@ export {};`
 		).toEqual({ 200: { type: 'string', pattern: '^bought .*$' } })
 	})
 })
+
+describe('Gen > Outside project root', () => {
+	// an import outside projectRoot, eg. through tsconfig `paths`, must not leave a declaration beside it
+	it('emits a file reached outside projectRoot into the temp folder', () => {
+		const projectRoot = `${import.meta.dir}/outside/app`
+		const leaked = `${import.meta.dir}/outside/shared.d.ts`
+
+		const reference = serializable(
+			fromTypes('index.ts', {
+				projectRoot,
+				tmpRoot: `${require('os').tmpdir()}/.ElysiaAutoOpenAPI-outside`,
+				silent: true
+			})()
+		) as any
+
+		expect(require('fs').existsSync(leaked)).toBe(false)
+		expect(reference['/greet'].get.response[200]).toEqual({
+			type: 'object',
+			required: ['hello'],
+			properties: { hello: { type: 'string' } }
+		})
+	})
+})
