@@ -931,6 +931,44 @@ export type App = typeof app;`
 			expect(reference[path].get).toEqual(plain['/r0'].get)
 	})
 
+	// a macro with `meta` adds `& { meta: ... }` to every route it's on
+	it('ignores macro meta on a route', () => {
+		const route = (meta = '') => `{
+			body: unknown;
+			params: {};
+			query: unknown;
+			headers: unknown;
+			response: {
+				200: { meta: string; };
+			};
+			error: never;${meta}
+		}`
+
+		const plain = declarationToJSONSchema(`r0: { get: ${route()}; };`)
+		const reference = declarationToJSONSchema(`
+			r0: {
+				get: ${route()} & {
+					meta: {
+						live: true;
+					};
+				};
+			};
+			r1: {
+				get: ${route(' meta: { live: true; };')};
+			};
+			meta: {
+				get: ${route()};
+			};
+		`)
+
+		expect(Object.keys(reference)).toEqual(['/r0', '/r1', '/meta'])
+		for (const path of ['/r0', '/r1', '/meta'])
+			expect(reference[path].get).toEqual(plain['/r0'].get)
+		expect(plain['/r0'].get.response['200']).toMatchObject({
+			properties: { meta: { type: 'string' } }
+		})
+	})
+
 	// a mapped route type folds `~` members into the route itself
 	it('ignores internal members declared on a route', () => {
 		const route = (internal = '') => `{

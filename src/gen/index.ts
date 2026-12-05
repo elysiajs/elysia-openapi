@@ -246,12 +246,12 @@ const scanRouteObjects = (route: string) => {
 		let colon = end
 		while (colon < route.length && /\s/.test(route[colon])) colon++
 
-		if (route[colon] === ':')
-			stack.at(-1)!.fields.push({
-				name: route.slice(i, end),
-				colon,
-				end: -1
-			})
+		if (route[colon] !== ':') continue
+
+		const name = route.slice(i, end)
+		// a macro's `meta` is route metadata, like a `~` member
+		if (name === 'meta') stack.at(-1)!.internal.push({ start: i, end: -1 })
+		else stack.at(-1)!.fields.push({ name, colon, end: -1 })
 	}
 
 	return objects
