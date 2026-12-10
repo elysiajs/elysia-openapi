@@ -142,4 +142,89 @@ describe('OpenAPI > enumToOpenAPI', () => {
 		// Both entries normalise to date-time; dedup collapses anyOf to a bare schema
 		expect(result.items).toEqual({ type: 'string', format: 'date-time' })
 	})
+
+	it('should replace a TypeBox 1.x {"~kind":"Date"} union with date-time', () => {
+		// Elysia's t.Date() with TypeBox 1.x; the string is a refined date string
+		const schema = {
+			anyOf: [{ '~kind': 'Date' }, { type: 'string' }, { type: 'number' }],
+			'~elyTyp': 6
+		}
+
+		const result = enumToOpenApi(schema as any)
+
+		expect(result).toEqual({
+			anyOf: [{ type: 'string', format: 'date-time' }, { type: 'number' }],
+			'~elyTyp': 6
+		})
+	})
+
+	it('should keep the null branch of a nullable TypeBox 1.x Date', () => {
+		const schema = {
+			anyOf: [
+				{
+					anyOf: [
+						{ '~kind': 'Date' },
+						{ type: 'string' },
+						{ type: 'number' }
+					]
+				},
+				{ type: 'null' }
+			]
+		}
+
+		const result = enumToOpenApi(schema as any)
+
+		expect(result).toEqual({
+			anyOf: [
+				{
+					anyOf: [
+						{ type: 'string', format: 'date-time' },
+						{ type: 'number' }
+					]
+				},
+				{ type: 'null' }
+			]
+		})
+	})
+
+	it('should keep a plain string in a union without a Date', () => {
+		const schema = { anyOf: [{ type: 'string' }, { type: 'number' }] }
+
+		expect(enumToOpenApi(schema as any)).toEqual(schema)
+	})
+
+	it('should replace a bare {"~kind":"Date"} with date-time', () => {
+		const result = enumToOpenApi({ '~kind': 'Date' } as any)
+
+		expect(result).toEqual({ type: 'string', format: 'date-time' })
+	})
+
+	it('should replace {"~kind":"File"} with binary and keep metadata', () => {
+		const schema = {
+			type: 'object',
+			properties: {
+				avatar: { '~kind': 'File', description: 'Profile picture' },
+				photos: {
+					anyOf: [
+						{ type: 'array', items: { '~kind': 'File' } },
+						{ '~kind': 'File' }
+					]
+				}
+			}
+		}
+
+		const result = enumToOpenApi(schema as any) as any
+
+		expect(result.properties.avatar).toEqual({
+			type: 'string',
+			format: 'binary',
+			description: 'Profile picture'
+		})
+		expect(result.properties.photos).toEqual({
+			anyOf: [
+				{ type: 'array', items: { type: 'string', format: 'binary' } },
+				{ type: 'string', format: 'binary' }
+			]
+		})
+	})
 })

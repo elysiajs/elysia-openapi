@@ -934,6 +934,24 @@ const normalizeSchemaForOpenAPIVersion = <T>(
 	return nullToOpenApi(schema, openapiVersion)
 }
 
+const isDateSchema = (schema: unknown) =>
+	!!schema &&
+	typeof schema === 'object' &&
+	((schema as Record<string, unknown>).type === 'Date' ||
+		(schema as Record<string, unknown>)['~kind'] === 'Date')
+
+const isPlainString = (schema: unknown) =>
+	!!schema &&
+	typeof schema === 'object' &&
+	Object.keys(schema).length === 1 &&
+	(schema as Record<string, unknown>).type === 'string'
+
+// TypeBox 1.x marks non-JSON types with `~kind` instead of `type`
+const kindToOpenApi: Record<string, OpenAPIV3.SchemaObject> = {
+	Date: { type: 'string', format: 'date-time' },
+	File: { type: 'string', format: 'binary' }
+}
+
 /**
  * Convert TypeBox enum-like Union schemas to OpenAPI enum schemas
  *
@@ -973,20 +991,30 @@ export const enumToOpenApi = <
 	if (typeof schema.$ref === 'string')
 		return toRef(schema.$ref) as unknown as T
 
+	const kind = schema['~kind']
+	if (typeof kind === 'string' && kind in kindToOpenApi) {
+		const { '~kind': _, ...rest } = schema
+		return { ...rest, ...kindToOpenApi[kind] } as T
+	}
+
 	// TypeBox's t.Date() serialises to anyOf: [{"type":"Date"}, ...].
 	// "Date" is not a valid OpenAPI 3.0 type; replace it with
 	// {"type":"string","format":"date-time"} which is what Elysia actually
 	// serialises Date instances to on the wire.  Use replace (not filter) so
 	// that nullable dates -- t.Nullable(t.Date()) -- keep their {"type":"null"}
 	// sibling instead of collapsing to null-only.
+	// With TypeBox 1.x, Elysia's t.Date() is anyOf: [{"~kind":"Date"},
+	// {"type":"string"}, {"type":"number"}], where the string is a refined
+	// date string, so the date-time entry covers it.
 	if (schema.anyOf && Array.isArray(schema.anyOf)) {
-		const mapped = schema.anyOf.map((item) =>
-			item &&
-			typeof item === 'object' &&
-			(item as Record<string, unknown>).type === 'Date'
-				? { type: 'string', format: 'date-time' }
-				: enumToOpenApi(item)
-		)
+		const hasDate = schema.anyOf.some(isDateSchema)
+		const mapped = schema.anyOf
+			.filter((item) => !(hasDate && isPlainString(item)))
+			.map((item) =>
+				isDateSchema(item)
+					? { type: 'string', format: 'date-time' }
+					: enumToOpenApi(item)
+			)
 		// Deduplicate: after the replacement above the anyOf may contain two
 		// identical date-time entries because t.Date() already included one.
 		// Compare by canonical (sorted-key) JSON to catch different key orderings.

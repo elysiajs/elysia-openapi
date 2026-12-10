@@ -27,6 +27,38 @@ describe('Swagger', () => {
 		await SwaggerParser.validate(res).catch((err) => fail(err))
 	})
 
+	it('documents t.Date() and t.File() with valid OpenAPI types', async () => {
+		const app = new Elysia().use(openapi()).post(
+			'/upload',
+			{
+				body: t.Object({ file: t.File(), files: t.Files() }),
+				response: t.Object({
+					at: t.Date(),
+					expires: t.Nullable(t.Date())
+				})
+			},
+			() => ({ at: new Date(), expires: null })
+		)
+
+		await app.modules
+
+		const res = await app.handle(req('/openapi/json')).then((x) => x.json())
+		const { requestBody, responses } = res.paths['/upload'].post
+		const body = requestBody.content['multipart/form-data'].schema
+		const response = responses['200'].content['application/json'].schema
+
+		expect(JSON.stringify(res)).not.toContain('~kind')
+		expect(body.properties.file).toMatchObject({
+			type: 'string',
+			format: 'binary'
+		})
+		expect(response.properties.at.anyOf).toContainEqual({
+			type: 'string',
+			format: 'date-time'
+		})
+		await SwaggerParser.validate(res).catch((err) => fail(err))
+	})
+
 	it('emits the configured OpenAPI version', async () => {
 		const app = new Elysia().use(openapi({ openapiVersion: '3.0.3' }))
 
