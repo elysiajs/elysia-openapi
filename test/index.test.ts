@@ -338,8 +338,9 @@ describe('Swagger', () => {
 		expect(spec.paths['/hello']).toBeDefined()
 	})
 
-	it('keeps a "__proto__" property in an embedded RapiDoc spec', async () => {
-		// An own property named __proto__, as JSON.parse makes it
+	it('passes a "__proto__" property to RapiDoc intact', async () => {
+		// An own property named __proto__, as JSON.parse makes it. This checks
+		// what the page hands to loadSpec(); RapiDoc keeps it from 15.1.1
 		const properties = JSON.parse(
 			'{"__proto__":{"type":"string"},"name":{"type":"string"}}'
 		)
@@ -379,6 +380,65 @@ describe('Swagger', () => {
 			.pathname
 		expect(resolved).toBe('/v2/openapi/json')
 		expect((await app.handle(req(resolved))).status).toBe(200)
+	})
+
+	it('points RapiDoc at a spec at the page folder itself', async () => {
+		const app = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				path: '/v2/openapi',
+				specPath: '/v2/'
+			})
+		)
+
+		await app.modules
+
+		const html = await app.handle(req('/v2/openapi')).then((x) => x.text())
+		const specUrl = html.match(/spec-url="([^"]*)"/)?.[1]
+
+		expect(specUrl).toBe('./')
+		const resolved = new URL(specUrl!, 'http://localhost/v2/openapi')
+			.pathname
+		expect(resolved).toBe('/v2/')
+		expect((await app.handle(req(resolved))).status).toBe(200)
+	})
+
+	it('resolves relative servers of an embedded RapiDoc spec', async () => {
+		const servers = [
+			{ url: './api' },
+			{ url: '../v{version}', variables: { version: { default: '1' } } },
+			{ url: '/root' },
+			{ url: 'https://api.example.com' },
+			{ url: '{scheme}://example.com' }
+		]
+		const app = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				path: '/v2/openapi',
+				embedSpec: true,
+				documentation: { servers }
+			})
+		)
+
+		await app.modules
+
+		const html = await app.handle(req('/v2/openapi')).then((x) => x.text())
+		const embedded = embeddedRapiDocSpec(html).servers
+
+		// RapiDoc resolves them against the page, at /v2/openapi; OpenAPI
+		// resolves them against the spec, at /v2/openapi/json
+		const fromPage = (url: string) =>
+			decodeURI(new URL(url, 'http://localhost/v2/openapi').pathname)
+		expect(fromPage(embedded[0].url)).toBe('/v2/openapi/api')
+		expect(fromPage(embedded[1].url)).toBe('/v2/v{version}')
+		expect(embedded[1].variables).toEqual(servers[1].variables)
+		expect(embedded.slice(2)).toEqual(servers.slice(2))
+
+		// The JSON endpoint serves the spec as written
+		const spec = await app
+			.handle(req('/v2/openapi/json'))
+			.then((x) => x.json())
+		expect(spec.servers).toEqual(servers)
 	})
 
 	it('points RapiDoc at a spec outside the page folder', async () => {
