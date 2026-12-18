@@ -446,6 +446,33 @@ describe('Swagger', () => {
 		expect((await app.handle(req('/spec.json'))).status).toBe(200)
 	})
 
+	it('points RapiDoc at a specPath without a leading slash', async () => {
+		const cases = [
+			// Elysia registers both at the root: /docs/spec.json
+			{ path: '/v2/openapi', specPath: 'docs/spec.json' },
+			{ path: '/v2/openapi', specPath: 'v2/openapi/spec.json' },
+			{ path: 'v2/openapi', specPath: 'v2/openapi/json' }
+		]
+
+		for (const { path, specPath } of cases) {
+			const app = new Elysia().use(
+				openapi({ provider: 'rapidoc', path, specPath })
+			)
+
+			await app.modules
+
+			const page = `/${path.replace(/^\//, '')}`
+			const html = await app.handle(req(page)).then((x) => x.text())
+			const specUrl = html.match(/spec-url="([^"]*)"/)?.[1]
+			expect(specUrl).toBeDefined()
+
+			// The browser resolves spec-url against the page
+			const resolved = new URL(specUrl!, `http://localhost${page}`).pathname
+			expect(resolved).toBe(`/${specPath}`)
+			expect((await app.handle(req(resolved))).status).toBe(200)
+		}
+	})
+
 	it('use custom path', async () => {
 		const app = new Elysia().use(
 			openapi({

@@ -84,15 +84,18 @@ export const openapi = <
 
 	// RapiDoc resolves spec-url against the page's URL: a path relative to
 	// the page's folder works at any depth (/v2/openapi reads openapi/json)
-	// and behind a path prefix
-	const pageFolder = path.slice(0, path.lastIndexOf('/') + 1)
+	// and behind a path prefix. Elysia registers a path without a leading
+	// "/" at the root (docs/spec.json is /docs/spec.json), so both are made
+	// root-relative first
+	const fromRoot = (route: string) =>
+		route.startsWith('/') ? route : `/${route}`
+	const pagePath = fromRoot(path)
+	const pageFolder = pagePath.slice(0, pagePath.lastIndexOf('/') + 1)
 	const fromPage = (absolutePath: string) =>
 		absolutePath.startsWith(pageFolder)
 			? absolutePath.slice(pageFolder.length) || './'
 			: absolutePath
-	const rapidocSpecUrl = specPath.startsWith('/')
-		? fromPage(specPath)
-		: specPath
+	const rapidocSpecUrl = fromPage(fromRoot(specPath))
 
 	const effectiveOpenAPIVersion = normalizeOpenAPIVersion(openapiVersion)
 
