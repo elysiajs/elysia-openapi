@@ -81,6 +81,15 @@ export const openapi = <
 	}
 
 	const relativePath = specPath.startsWith('/') ? specPath.slice(1) : specPath
+
+	// RapiDoc resolves spec-url against the page's URL: a path relative to
+	// the page's folder works at any depth (/v2/openapi reads openapi/json)
+	// and behind a path prefix
+	const pageFolder = path.slice(0, path.lastIndexOf('/') + 1)
+	const rapidocSpecUrl =
+		specPath.startsWith('/') && specPath.startsWith(pageFolder)
+			? specPath.slice(pageFolder.length)
+			: specPath
 	const effectiveOpenAPIVersion = normalizeOpenAPIVersion(openapiVersion)
 
 	let totalRoutes = 0
@@ -145,7 +154,7 @@ export const openapi = <
 				provider === 'rapidoc'
 					? RapiDocRender(
 							info,
-							{ ...rapidoc, specUrl: relativePath },
+							{ ...rapidoc, specUrl: rapidocSpecUrl },
 							embeddedSpec()
 						)
 					: provider === 'swagger-ui'

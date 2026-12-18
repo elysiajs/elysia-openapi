@@ -41,11 +41,17 @@ export const RapiDocRender = (
 		})}></rapi-doc>`
 	)
 
-	// RapiDoc takes an inline spec through its loadSpec() method
-	const loadEmbeddedSpec = embedSpec
+	// RapiDoc takes an inline spec through its loadSpec() method. The spec
+	// goes in as a string for JSON.parse(): in an object literal, a
+	// "__proto__" key would set the prototype instead of being a property.
+	// "<" is escaped so that "</script>" can't end the script.
+	const specText = embedSpec
+		? JSON.stringify(embedSpec).replace(/</g, '\\u003c')
+		: undefined
+	const loadEmbeddedSpec = specText
 		? fragment(`<script type="module">
       await customElements.whenDefined('rapi-doc')
-      document.querySelector('rapi-doc').loadSpec(${embedSpec.replace(/</g, '\\u003c')})
+      document.querySelector('rapi-doc').loadSpec(JSON.parse(${specText}))
     </script>`)
 		: ''
 

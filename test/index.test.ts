@@ -7,6 +7,13 @@ import { fail } from 'assert'
 
 const req = (path: string) => new Request(`http://localhost${path}`)
 
+// Runs the argument the RapiDoc page passes to loadSpec(), as the browser would
+const embeddedRapiDocSpec = (html: string) => {
+	const argument = html.match(/\.loadSpec\((.*)\)\n/)?.[1]
+	expect(argument).toBeDefined()
+	return new Function(`return ${argument}`)()
+}
+
 describe('Swagger', () => {
 	it('show Swagger page', async () => {
 		const app = new Elysia().use(openapi())
@@ -323,13 +330,71 @@ describe('Swagger', () => {
 		await app.modules
 
 		const html = await app.handle(req('/openapi')).then((x) => x.text())
-		const spec = html.match(/\.loadSpec\((.*)\)\n/)?.[1]
+		const spec = embeddedRapiDocSpec(html)
 
 		expect(html).not.toContain('spec-url=')
-		expect(spec).toBeDefined()
 		expect(html).not.toContain('<script>alert(1)</script>')
-		expect(JSON.parse(spec!).info.description).toBe(description)
-		expect(JSON.parse(spec!).paths['/hello']).toBeDefined()
+		expect(spec.info.description).toBe(description)
+		expect(spec.paths['/hello']).toBeDefined()
+	})
+
+	it('keeps a "__proto__" property in an embedded RapiDoc spec', async () => {
+		// An own property named __proto__, as JSON.parse makes it
+		const properties = JSON.parse(
+			'{"__proto__":{"type":"string"},"name":{"type":"string"}}'
+		)
+		const app = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				embedSpec: true,
+				documentation: {
+					components: {
+						schemas: { Pet: { type: 'object', properties } }
+					}
+				}
+			})
+		)
+
+		await app.modules
+
+		const html = await app.handle(req('/openapi')).then((x) => x.text())
+		const pet = embeddedRapiDocSpec(html).components.schemas.Pet
+
+		expect(Object.keys(pet.properties)).toEqual(['__proto__', 'name'])
+		expect(Object.getPrototypeOf(pet.properties)).toBe(Object.prototype)
+	})
+
+	it('points RapiDoc at the spec from a nested path', async () => {
+		const app = new Elysia().use(
+			openapi({ provider: 'rapidoc', path: '/v2/openapi' })
+		)
+
+		await app.modules
+
+		const html = await app.handle(req('/v2/openapi')).then((x) => x.text())
+		const specUrl = html.match(/spec-url="([^"]*)"/)?.[1]
+
+		// The browser resolves it against the page's URL
+		const resolved = new URL(specUrl!, 'http://localhost/v2/openapi')
+			.pathname
+		expect(resolved).toBe('/v2/openapi/json')
+		expect((await app.handle(req(resolved))).status).toBe(200)
+	})
+
+	it('points RapiDoc at a spec outside the page folder', async () => {
+		const app = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				path: '/v2/openapi',
+				specPath: '/spec.json'
+			})
+		)
+
+		await app.modules
+
+		const html = await app.handle(req('/v2/openapi')).then((x) => x.text())
+		expect(html).toContain('spec-url="/spec.json"')
+		expect((await app.handle(req('/spec.json'))).status).toBe(200)
 	})
 
 	it('use custom path', async () => {
