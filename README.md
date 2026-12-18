@@ -108,7 +108,27 @@ OpenAPI documentation frontend between:
 
 - [Scalar](https://github.com/scalar/scalar)
 - [SwaggerUI](https://github.com/swagger-api/swagger-ui)
+- [RapiDoc](https://github.com/rapi-doc/RapiDoc)
 - null: disable frontend
+
+## rapidoc
+
+RapiDoc config: `version` (default `'15'`), `cdn`, `customCss`, and `attributes` for the `<rapi-doc>` element, named as in the [RapiDoc reference](https://rapidocui.com/docs/rapidoc/reference/)
+
+```typescript
+openapi({
+	provider: 'rapidoc',
+	rapidoc: {
+		attributes: {
+			'color-scheme': 'system',
+			// Answer Try requests in the browser, from the spec's examples
+			'mock-server': true,
+			// Show the Export MCP Server button
+			mcp: true
+		}
+	}
+})
+```
 
 ## references
 

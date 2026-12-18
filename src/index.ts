@@ -2,6 +2,7 @@ import { Elysia } from 'elysia'
 
 import { SwaggerUIRender } from './swagger'
 import { ScalarRender } from './scalar'
+import { RapiDocRender } from './rapidoc'
 
 import { toOpenAPISchema } from './openapi'
 
@@ -65,6 +66,7 @@ export const openapi = <
 	exclude,
 	swagger,
 	scalar,
+	rapidoc,
 	references,
 	mapJsonSchema,
 	embedSpec
@@ -121,9 +123,32 @@ export const openapi = <
 	app.use((app) => {
 		if (provider === null) return app
 
+		const embeddedSpec = () =>
+			embedSpec
+				? JSON.stringify(
+						totalRoutes === app.routes.length
+							? cachedSchema
+							: toFullSchema(
+									toOpenAPISchema(
+										app,
+										exclude,
+										references,
+										mapJsonSchema,
+										effectiveOpenAPIVersion
+									)
+								)
+					)
+				: undefined
+
 		const page = () =>
 			new Response(
-				provider === 'swagger-ui'
+				provider === 'rapidoc'
+					? RapiDocRender(
+							info,
+							{ ...rapidoc, specUrl: relativePath },
+							embeddedSpec()
+						)
+					: provider === 'swagger-ui'
 					? SwaggerUIRender(info, {
 							url: relativePath,
 							dom_id: '#swagger-ui',
@@ -140,21 +165,7 @@ export const openapi = <
 								...(scalar as ApiReferenceConfiguration),
 								_integration: 'elysiajs'
 							},
-							embedSpec
-								? JSON.stringify(
-										totalRoutes === app.routes.length
-											? cachedSchema
-											: toFullSchema(
-													toOpenAPISchema(
-														app,
-														exclude,
-														references,
-														mapJsonSchema,
-														effectiveOpenAPIVersion
-													)
-												)
-									)
-								: undefined
+							embeddedSpec()
 						),
 				{
 					headers: {

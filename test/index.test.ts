@@ -137,7 +137,7 @@ describe('Swagger', () => {
 		const title = '</title><script>alert("title")</script> & API'
 		const description = '"><script>alert("description")</script><img src=x onerror=alert(\'alternate\')> & hello'
 
-		for (const provider of ['swagger-ui', 'scalar'] as const) {
+		for (const provider of ['swagger-ui', 'scalar', 'rapidoc'] as const) {
 			const app = new Elysia().use(
 				openapi({
 					provider,
@@ -222,6 +222,114 @@ describe('Swagger', () => {
 
 		expect(html).not.toContain('</style><script>alert(1)</script>')
 		expect(html).toContain('content: "\\00003c/style>\\00003cscript>alert(1)\\00003c/script> &";')
+	})
+
+	it('render RapiDoc provider', async () => {
+		const app = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				documentation: {
+					info: {
+						title: 'Elysia Documentation',
+						description: 'Herrscher of Human',
+						version: '1.0.0'
+					}
+				},
+				rapidoc: {
+					attributes: { 'mock-server': true, mcp: true }
+				}
+			})
+		)
+
+		await app.modules
+
+		const res = await app.handle(req('/openapi'))
+		expect(res.headers.get('content-type')).toContain('text/html')
+
+		const html = await res.text()
+
+		expect(html).toContain('<title>Elysia Documentation</title>')
+		expect(html).toContain(
+			'<script type="module" src="https://cdn.jsdelivr.net/npm/rapidoc@15/dist/rapidoc-min.js" crossorigin></script>'
+		)
+		expect(html).toContain(
+			'<rapi-doc mock-server="true" mcp="true" spec-url="openapi/json"></rapi-doc>'
+		)
+	})
+
+	it('use custom RapiDoc version and bundle', async () => {
+		const versioned = new Elysia().use(
+			openapi({ provider: 'rapidoc', rapidoc: { version: '15.1.0' } })
+		)
+		const local = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				rapidoc: { cdn: '/public/rapidoc-min.js' }
+			})
+		)
+
+		await versioned.modules
+		await local.modules
+
+		expect(
+			await versioned.handle(req('/openapi')).then((x) => x.text())
+		).toContain('https://cdn.jsdelivr.net/npm/rapidoc@15.1.0/dist/rapidoc-min.js')
+		expect(
+			await local.handle(req('/openapi')).then((x) => x.text())
+		).toContain('<script type="module" src="/public/rapidoc-min.js" crossorigin>')
+	})
+
+	it('escapes RapiDoc attribute values and rejects invalid names', async () => {
+		const app = new Elysia().use(
+			openapi({
+				provider: 'rapidoc',
+				rapidoc: {
+					attributes: { 'heading-text': '"><script>alert(1)</script>' }
+				}
+			})
+		)
+
+		await app.modules
+
+		const html = await app.handle(req('/openapi')).then((x) => x.text())
+
+		expect(html).not.toContain('<script>alert(1)</script>')
+		expect(html).toContain(
+			'heading-text="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'
+		)
+
+		expect(() =>
+			new Elysia().use(
+				openapi({
+					provider: 'rapidoc',
+					rapidoc: { attributes: { 'x onload': 'alert(1)' } }
+				})
+			)
+		).toThrow('Invalid RapiDoc attribute name')
+	})
+
+	it('embeds the spec in the RapiDoc page', async () => {
+		const description = '</script><script>alert(1)</script>'
+		const app = new Elysia()
+			.use(
+				openapi({
+					provider: 'rapidoc',
+					embedSpec: true,
+					documentation: { info: { title: 'API', description, version: '1.0.0' } }
+				})
+			)
+			.get('/hello', () => 'hi')
+
+		await app.modules
+
+		const html = await app.handle(req('/openapi')).then((x) => x.text())
+		const spec = html.match(/\.loadSpec\((.*)\)\n/)?.[1]
+
+		expect(html).not.toContain('spec-url=')
+		expect(spec).toBeDefined()
+		expect(html).not.toContain('<script>alert(1)</script>')
+		expect(JSON.parse(spec!).info.description).toBe(description)
+		expect(JSON.parse(spec!).paths['/hello']).toBeDefined()
 	})
 
 	it('use custom path', async () => {
