@@ -262,7 +262,7 @@ describe('Swagger', () => {
 			'<script type="module" src="https://cdn.jsdelivr.net/npm/rapidoc@15/dist/rapidoc-min.js" crossorigin></script>'
 		)
 		expect(html).toContain(
-			'<rapi-doc mock-server="true" mcp="true" spec-url="openapi/json"></rapi-doc>'
+			'<rapi-doc mock-server="true" mcp="true" spec-url="./openapi/json"></rapi-doc>'
 		)
 	})
 
@@ -312,6 +312,16 @@ describe('Swagger', () => {
 				openapi({
 					provider: 'rapidoc',
 					rapidoc: { attributes: { 'x onload': 'alert(1)' } }
+				})
+			)
+		).toThrow('Invalid RapiDoc attribute name')
+
+		// An inline event handler
+		expect(() =>
+			new Elysia().use(
+				openapi({
+					provider: 'rapidoc',
+					rapidoc: { attributes: { onclick: 'alert(1)' } }
 				})
 			)
 		).toThrow('Invalid RapiDoc attribute name')
@@ -422,7 +432,7 @@ describe('Swagger', () => {
 		const [spec, options] = loadSpecArguments(html)
 
 		// RapiDoc resolves relative server URLs against it, as OpenAPI says
-		expect(options).toEqual({ url: 'openapi/json' })
+		expect(options).toEqual({ url: './openapi/json' })
 		expect(
 			new URL(options.url, 'http://localhost/v2/openapi').pathname
 		).toBe('/v2/openapi/json')
@@ -430,20 +440,75 @@ describe('Swagger', () => {
 		expect(html).not.toContain('spec-url=')
 	})
 
-	it('points RapiDoc at a spec outside the page folder', async () => {
-		const app = new Elysia().use(
-			openapi({
-				provider: 'rapidoc',
+	it('points RapiDoc at the spec from every address of the page', async () => {
+		const cases = [
+			{ path: '/openapi', route: '/openapi/json' },
+			{ path: '/v2/openapi', route: '/v2/openapi/json' },
+			{
 				path: '/v2/openapi',
-				specPath: '/spec.json'
-			})
+				specPath: '/spec.json',
+				route: '/spec.json'
+			},
+			{ path: '/v2/openapi', specPath: '/v2/', route: '/v2/' },
+			{
+				path: '/a/b/docs',
+				specPath: '/a/c/spec.json',
+				route: '/a/c/spec.json'
+			},
+			// The default specPath of the site root is //json
+			{ path: '/', route: '//json' }
+		]
+
+		for (const { path, specPath, route } of cases) {
+			const app = new Elysia().use(
+				openapi({ provider: 'rapidoc', path, specPath })
+			)
+
+			await app.modules
+			expect((await app.handle(req(route))).status).toBe(200)
+
+			// Elysia also serves the page with a trailing slash
+			for (const page of path === '/' ? [path] : [path, `${path}/`]) {
+				const html = await app.handle(req(page)).then((x) => x.text())
+				const specUrl = html.match(/spec-url="([^"]*)"/)?.[1]
+
+				// The browser resolves it against the page, also behind a
+				// proxy that adds a path prefix the app doesn't see
+				for (const prefix of ['', '/svc']) {
+					const resolved = new URL(
+						specUrl!,
+						`http://localhost${prefix}${page}`
+					).pathname
+					expect(resolved).toBe(`${prefix}${route}`)
+				}
+			}
+		}
+	})
+
+	it('takes the spec-url set in RapiDoc attributes', async () => {
+		const rapidoc = {
+			attributes: { 'spec-url': '/public/api/openapi/json' }
+		}
+
+		const linked = new Elysia().use(
+			openapi({ provider: 'rapidoc', rapidoc })
 		)
+		await linked.modules
+		const page = await linked.handle(req('/openapi')).then((x) => x.text())
+		expect(page).toContain('spec-url="/public/api/openapi/json"')
+		expect(page.match(/spec-url=/g)).toHaveLength(1)
 
-		await app.modules
-
-		const html = await app.handle(req('/v2/openapi')).then((x) => x.text())
-		expect(html).toContain('spec-url="/spec.json"')
-		expect((await app.handle(req('/spec.json'))).status).toBe(200)
+		const embedded = new Elysia().use(
+			openapi({ provider: 'rapidoc', rapidoc, embedSpec: true })
+		)
+		await embedded.modules
+		const html = await embedded
+			.handle(req('/openapi'))
+			.then((x) => x.text())
+		expect(loadSpecArguments(html)[1]).toEqual({
+			url: '/public/api/openapi/json'
+		})
+		expect(html).not.toContain('spec-url=')
 	})
 
 	it('points RapiDoc at a specPath without a leading slash', async () => {

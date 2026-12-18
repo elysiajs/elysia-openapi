@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 
 import { SwaggerUIRender } from './swagger'
 import { ScalarRender } from './scalar'
-import { RapiDocRender } from './rapidoc'
+import { RapiDocRender, checkRapiDocAttributes } from './rapidoc'
 
 import { toOpenAPISchema } from './openapi'
 
@@ -82,20 +82,33 @@ export const openapi = <
 
 	const relativePath = specPath.startsWith('/') ? specPath.slice(1) : specPath
 
-	// RapiDoc resolves spec-url against the page's URL: a path relative to
-	// the page's folder works at any depth (/v2/openapi reads openapi/json)
-	// and behind a path prefix. Elysia registers a path without a leading
-	// "/" at the root (docs/spec.json is /docs/spec.json), so both are made
-	// root-relative first
-	const fromRoot = (route: string) =>
-		route.startsWith('/') ? route : `/${route}`
-	const pagePath = fromRoot(path)
-	const pageFolder = pagePath.slice(0, pagePath.lastIndexOf('/') + 1)
-	const fromPage = (absolutePath: string) =>
-		absolutePath.startsWith(pageFolder)
-			? absolutePath.slice(pageFolder.length) || './'
-			: absolutePath
-	const rapidocSpecUrl = fromPage(fromRoot(specPath))
+	// RapiDoc resolves spec-url against the page's URL, so it gets the spec's
+	// path relative to the page as requested: right at any depth, with the
+	// trailing-slash alias (/openapi/ reads ./json), and behind a proxy that
+	// adds a path prefix, since the prefix is the same for both. Elysia
+	// registers a route without a leading "/" at the root (docs/spec.json is
+	// /docs/spec.json)
+	const specRoute = (specPath.startsWith('/') ? specPath : `/${specPath}`)
+		.split('/')
+		.slice(1)
+	const rapidocSpecUrl = (pagePath: string) => {
+		const folder = pagePath.split('/').slice(1, -1)
+		let shared = 0
+		while (
+			shared < folder.length &&
+			shared < specRoute.length - 1 &&
+			folder[shared] === specRoute[shared]
+		)
+			shared++
+
+		const rest = specRoute.slice(shared).join('/')
+		return shared < folder.length
+			? '../'.repeat(folder.length - shared) + rest
+			: `./${rest}`
+	}
+
+	// The page is rendered per request: an invalid attribute fails here
+	if (provider === 'rapidoc') checkRapiDocAttributes(rapidoc?.attributes)
 
 	const effectiveOpenAPIVersion = normalizeOpenAPIVersion(openapiVersion)
 
@@ -156,12 +169,19 @@ export const openapi = <
 					)
 				: undefined
 
-		const page = () =>
+		const page = ({ request }: { request?: Request } = {}) =>
 			new Response(
 				provider === 'rapidoc'
 					? RapiDocRender(
 							info,
-							{ ...rapidoc, specUrl: rapidocSpecUrl },
+							{
+								...rapidoc,
+								specUrl: rapidocSpecUrl(
+									request
+										? new URL(request.url).pathname
+										: path
+								)
+							},
 							embeddedSpec()
 						)
 					: provider === 'swagger-ui'
@@ -192,7 +212,10 @@ export const openapi = <
 
 		return app.get(
 			path,
-			embedSpec || isCloudflareWorker() ? page : page(),
+			// RapiDoc's page depends on the address it was requested at
+			embedSpec || isCloudflareWorker() || provider === 'rapidoc'
+				? page
+				: page(),
 			{
 				detail: {
 					hide: true

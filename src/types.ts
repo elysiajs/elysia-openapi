@@ -193,7 +193,10 @@ export interface ElysiaOpenAPIConfig<
 		/**
 		 * Attributes of the `<rapi-doc>` element, by their names in the RapiDoc reference
 		 *
-		 * `spec-url` is set from `specPath`
+		 * `spec-url` is set from `specPath`, relative to the page; set it
+		 * here to use another address, e.g. the public one behind a proxy.
+		 * With `embedSpec`, it is the address relative server URLs resolve
+		 * against
 		 *
 		 * @example
 		 * ```ts

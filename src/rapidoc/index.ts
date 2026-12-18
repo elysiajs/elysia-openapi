@@ -6,20 +6,28 @@ export type RapiDocAttributeValue = string | number | boolean
 
 const attributeName = /^[a-z][a-z0-9-]*$/
 
+// Throws on a name that isn't an attribute name, or is an on* attribute,
+// which would be an inline event handler
+export const checkRapiDocAttributes = (
+	attributes: Record<string, RapiDocAttributeValue | undefined> = {}
+) => {
+	for (const name of Object.keys(attributes))
+		if (!attributeName.test(name) || name.startsWith('on'))
+			throw new Error(
+				`[@elysiajs/openapi] Invalid RapiDoc attribute name "${name}"`
+			)
+}
+
 const renderAttributes = (
 	attributes: Record<string, RapiDocAttributeValue | undefined>
-) =>
-	Object.entries(attributes)
-		.filter(([, value]) => value !== undefined)
-		.map(([name, value]) => {
-			if (!attributeName.test(name))
-				throw new Error(
-					`[@elysiajs/openapi] Invalid RapiDoc attribute name "${name}"`
-				)
+) => {
+	checkRapiDocAttributes(attributes)
 
-			return renderHtml(html` ${name}="${String(value)}"`)
-		})
+	return Object.entries(attributes)
+		.filter(([, value]) => value !== undefined)
+		.map(([name, value]) => renderHtml(html` ${name}="${String(value)}"`))
 		.join('')
+}
 
 export const RapiDocRender = (
 	info: OpenAPIV3.InfoObject,
@@ -31,8 +39,11 @@ export const RapiDocRender = (
 		cdn = `https://cdn.jsdelivr.net/npm/rapidoc@${version}/dist/rapidoc-min.js`,
 		customCss,
 		attributes = {},
-		specUrl
+		// A spec-url set in attributes wins, e.g. the public address behind a
+		// proxy
+		specUrl: derivedSpecUrl
 	} = config
+	const specUrl = String(attributes['spec-url'] ?? derivedSpecUrl)
 
 	const element = fragment(
 		`<rapi-doc${renderAttributes({

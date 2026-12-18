@@ -115,6 +115,8 @@ OpenAPI documentation frontend between:
 
 RapiDoc config: `version` (default `'15'`), `cdn`, `customCss`, and `attributes` for the `<rapi-doc>` element, named as in the [RapiDoc reference](https://rapidocui.com/docs/rapidoc/reference/)
 
+`spec-url` is set from `specPath`, relative to the page. To use another address, for example the public one behind a proxy, set it in `attributes`. `embedSpec` works too: the spec is written into the page, and relative server URLs still resolve against `spec-url`.
+
 ```typescript
 openapi({
 	provider: 'rapidoc',
