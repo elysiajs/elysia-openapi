@@ -82,9 +82,9 @@ export const openapi = <
 
 	const relativePath = specPath.startsWith('/') ? specPath.slice(1) : specPath
 
-	// RapiDoc resolves spec-url, and the server URLs of an embedded spec,
-	// against the page's URL: a path relative to the page's folder works at
-	// any depth (/v2/openapi reads openapi/json) and behind a path prefix
+	// RapiDoc resolves spec-url against the page's URL: a path relative to
+	// the page's folder works at any depth (/v2/openapi reads openapi/json)
+	// and behind a path prefix
 	const pageFolder = path.slice(0, path.lastIndexOf('/') + 1)
 	const fromPage = (absolutePath: string) =>
 		absolutePath.startsWith(pageFolder)
@@ -94,34 +94,6 @@ export const openapi = <
 		? fromPage(specPath)
 		: specPath
 
-	// A relative server URL is relative to the spec's address (OpenAPI).
-	// RapiDoc has no address for an embedded spec and would resolve it
-	// against the page, so it gets the URL the spec's address gives it
-	const rapidocServers = (spec: OpenAPIDocument): OpenAPIDocument =>
-		Array.isArray(spec?.servers) && specPath.startsWith('/')
-			? {
-					...spec,
-					servers: spec.servers.map((server) => {
-						if (
-							typeof server?.url !== 'string' ||
-							!server.url ||
-							/^([a-z][a-z\d+.-]*:|\/|\{)/i.test(server.url)
-						)
-							return server
-
-						const { pathname, search, hash } = new URL(
-							server.url,
-							`http://host${specPath}`
-						)
-						// URL() encodes the braces of server variables
-						const resolved = `${pathname}${search}${hash}`
-							.replace(/%7B/gi, '{')
-							.replace(/%7D/gi, '}')
-
-						return { ...server, url: fromPage(resolved) }
-					})
-				}
-			: spec
 	const effectiveOpenAPIVersion = normalizeOpenAPIVersion(openapiVersion)
 
 	let totalRoutes = 0
@@ -164,25 +136,20 @@ export const openapi = <
 	app.use((app) => {
 		if (provider === null) return app
 
-		const embeddedSpec = (
-			prepare: (spec: OpenAPIDocument) => OpenAPIDocument = (spec) =>
-				spec
-		) =>
+		const embeddedSpec = () =>
 			embedSpec
 				? JSON.stringify(
-						prepare(
-							totalRoutes === app.routes.length
-								? cachedSchema!
-								: toFullSchema(
-										toOpenAPISchema(
-											app,
-											exclude,
-											references,
-											mapJsonSchema,
-											effectiveOpenAPIVersion
-										)
+						totalRoutes === app.routes.length
+							? cachedSchema
+							: toFullSchema(
+									toOpenAPISchema(
+										app,
+										exclude,
+										references,
+										mapJsonSchema,
+										effectiveOpenAPIVersion
 									)
-						)
+								)
 					)
 				: undefined
 
@@ -192,7 +159,7 @@ export const openapi = <
 					? RapiDocRender(
 							info,
 							{ ...rapidoc, specUrl: rapidocSpecUrl },
-							embeddedSpec(rapidocServers)
+							embeddedSpec()
 						)
 					: provider === 'swagger-ui'
 					? SwaggerUIRender(info, {

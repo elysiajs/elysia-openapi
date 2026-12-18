@@ -44,14 +44,16 @@ export const RapiDocRender = (
 	// RapiDoc takes an inline spec through its loadSpec() method. The spec
 	// goes in as a string for JSON.parse(): in an object literal, a
 	// "__proto__" key would set the prototype instead of being a property.
-	// "<" is escaped so that "</script>" can't end the script.
-	const specText = embedSpec
-		? JSON.stringify(embedSpec).replace(/</g, '\\u003c')
-		: undefined
-	const loadEmbeddedSpec = specText
+	// Its url is where the spec is served, so that relative server URLs
+	// resolve against it, as OpenAPI says (RapiDoc 15.2+; 15.1 ignores it
+	// and resolves them against the page). "<" is escaped so that
+	// "</script>" can't end the script.
+	const script = (value: unknown) =>
+		JSON.stringify(value).replace(/</g, '\\u003c')
+	const loadEmbeddedSpec = embedSpec
 		? fragment(`<script type="module">
       await customElements.whenDefined('rapi-doc')
-      document.querySelector('rapi-doc').loadSpec(JSON.parse(${specText}))
+      document.querySelector('rapi-doc').loadSpec(JSON.parse(${script(embedSpec)}), { url: ${script(specUrl)} })
     </script>`)
 		: ''
 
