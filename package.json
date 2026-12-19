@@ -37,6 +37,11 @@
             "import": "./dist/scalar/theme.mjs",
             "require": "./dist/cjs/scalar/theme.js"
         },
+        "./rapidoc": {
+            "types": "./dist/rapidoc/index.d.ts",
+            "import": "./dist/rapidoc/index.mjs",
+            "require": "./dist/cjs/rapidoc/index.js"
+        },
         "./swagger": {
             "types": "./dist/swagger/index.d.ts",
             "import": "./dist/swagger/index.mjs",
@@ -57,7 +62,8 @@
         "elysia",
         "openapi",
         "swagger",
-        "scalar"
+        "scalar",
+        "rapidoc"
     ],
     "homepage": "https://github.com/elysiajs/elysia-openapi",
     "repository": {

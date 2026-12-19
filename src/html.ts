@@ -2,7 +2,7 @@ class HtmlFragment {
 	constructor(readonly value: string) {}
 }
 
-const fragment = (value: string) => new HtmlFragment(value)
+export const fragment = (value: string) => new HtmlFragment(value)
 
 function escapeHtml(value: unknown) {
 	const text = String(value)
