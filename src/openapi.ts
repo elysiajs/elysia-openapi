@@ -836,6 +836,56 @@ const normalizeNullableSchemaForOAS30 = (schema: unknown): unknown => {
 	return normalized
 }
 
+const NULL_UNION_SHARED_KEYWORDS = [
+	'const',
+	'enum',
+	'nullable',
+	'discriminator',
+	'$ref',
+	'$dynamicRef',
+	'$recursiveRef',
+	'allOf',
+	'anyOf',
+	'oneOf',
+	'not',
+	'if',
+	'then',
+	'else'
+]
+
+// Scope keywords can stay on the parent but cannot move there from a branch.
+const NULL_UNION_BRANCH_KEYWORDS = new Set([
+	...NULL_UNION_SHARED_KEYWORDS,
+	'$id',
+	'$schema',
+	'$vocabulary',
+	'$anchor',
+	'$dynamicAnchor',
+	'$recursiveAnchor',
+	'$defs',
+	'definitions'
+])
+
+// Adjacent keywords interact, e.g. properties changes what additionalProperties sees.
+const NULL_UNION_OUTER_KEYWORDS = new Set([
+	...NULL_UNION_SHARED_KEYWORDS,
+	'type',
+	'properties',
+	'patternProperties',
+	'propertyNames',
+	'additionalProperties',
+	'unevaluatedProperties',
+	'dependentSchemas',
+	'dependencies',
+	'items',
+	'prefixItems',
+	'additionalItems',
+	'contains',
+	'minContains',
+	'maxContains',
+	'unevaluatedItems'
+])
+
 const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 	if (!schema || typeof schema !== 'object') return schema
 
@@ -845,23 +895,45 @@ const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 	const normalized = { ...(schema as Record<string, unknown>) }
 
 	const rewriteNullUnion = (key: 'anyOf' | 'oneOf') => {
-		if (!Array.isArray(normalized[key])) return
+		const entries = normalized[key]
+		if (
+			!Array.isArray(entries) ||
+			!entries.some((entry) => entry?.type === 'null')
+		)
+			return
 
-		const entries = normalized[key] as Array<Record<string, unknown>>
-		const nullEntries = entries.filter((entry) => entry?.type === 'null')
-		if (nullEntries.length === 0) return
+		// Ajv rejects the legacy nullable flag on a union without a top-level type.
+		if (normalized.nullable === true) delete normalized.nullable
 
-		const nonNullEntries = entries.filter((entry) => entry?.type !== 'null')
-		if (nonNullEntries.length !== 1) return
+		if (key === 'oneOf' && entries.length !== 2) return
+		for (const name of Object.keys(normalized))
+			if (name !== key && NULL_UNION_OUTER_KEYWORDS.has(name)) return
 
-		const [nonNull] = nonNullEntries
-		const nonNullType = nonNull?.type
+		let nonNull: Record<string, unknown> | undefined
+		for (const entry of entries) {
+			if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return
 
-		if (typeof nonNullType !== 'string') return
+			const keys = Object.keys(entry)
+			if (!keys.includes('type') || typeof entry.type !== 'string') return
+			for (const name of keys) {
+				if (name === 'type' || name.startsWith('~')) continue
+				if (
+					entry.type === 'null' ||
+					NULL_UNION_BRANCH_KEYWORDS.has(name) ||
+					normalized[name] !== undefined
+				)
+					return
+			}
+
+			if (entry.type === 'null') continue
+			if (nonNull) return
+			nonNull = entry
+		}
+		if (!nonNull) return
 
 		delete normalized[key]
 		Object.assign(normalized, nonNull)
-		normalized.type = [nonNullType, 'null']
+		normalized.type = [nonNull.type, 'null']
 	}
 
 	rewriteNullUnion('anyOf')
@@ -886,7 +958,7 @@ const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 			continue
 		}
 
-		if (SCHEMA_OR_BOOL_KEYS.has(key)) {
+		if (SCHEMA_OR_BOOL_KEYS.has(key) || key === 'unevaluatedItems') {
 			if (value && typeof value === 'object') {
 				if (Array.isArray(value))
 					normalized[key] = value.map((item) =>
