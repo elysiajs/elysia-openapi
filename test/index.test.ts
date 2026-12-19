@@ -485,6 +485,44 @@ describe('Swagger', () => {
 		}
 	})
 
+	it('points RapiDoc at the spec of an app mounted under a prefix', async () => {
+		const cases = [
+			{ specPath: undefined, route: '/api/openapi/json' },
+			{ specPath: '/spec.json', route: '/api/spec.json' }
+		]
+
+		for (const { specPath, route } of cases) {
+			const apps = [
+				new Elysia({ prefix: '/api' }).use(
+					openapi({ provider: 'rapidoc', specPath })
+				),
+				new Elysia().group('/api', (app) =>
+					app.use(openapi({ provider: 'rapidoc', specPath }))
+				)
+			]
+
+			for (const app of apps) {
+				await app.modules
+				expect((await app.handle(req(route))).status).toBe(200)
+
+				for (const page of ['/api/openapi', '/api/openapi/']) {
+					const html = await app
+						.handle(req(page))
+						.then((x) => x.text())
+					const specUrl = html.match(/spec-url="([^"]*)"/)?.[1]
+
+					for (const prefix of ['', '/svc']) {
+						const resolved = new URL(
+							specUrl!,
+							`http://localhost${prefix}${page}`
+						).pathname
+						expect(resolved).toBe(`${prefix}${route}`)
+					}
+				}
+			}
+		}
+	})
+
 	it('takes the spec-url set in RapiDoc attributes', async () => {
 		const rapidoc = {
 			attributes: { 'spec-url': '/public/api/openapi/json' }

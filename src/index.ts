@@ -83,16 +83,21 @@ export const openapi = <
 	const relativePath = specPath.startsWith('/') ? specPath.slice(1) : specPath
 
 	// RapiDoc resolves spec-url against the page's URL, so it gets the spec's
-	// path relative to the page as requested: right at any depth, with the
-	// trailing-slash alias (/openapi/ reads ./json), and behind a proxy that
-	// adds a path prefix, since the prefix is the same for both. Elysia
-	// registers a route without a leading "/" at the root (docs/spec.json is
-	// /docs/spec.json)
-	const specRoute = (specPath.startsWith('/') ? specPath : `/${specPath}`)
-		.split('/')
-		.slice(1)
-	const rapidocSpecUrl = (pagePath: string) => {
-		const folder = pagePath.split('/').slice(1, -1)
+	// path relative to the page. Both routes are registered by this plugin,
+	// so they share whatever comes in front of them: an Elysia prefix the
+	// plugin is mounted under, or a path prefix a proxy adds. The relative
+	// path is computed from the routes as declared, then, and the request
+	// only tells whether the page was asked for with a trailing slash
+	// (/openapi/ reads ./json). Elysia registers a route without a leading
+	// "/" at the root (docs/spec.json is /docs/spec.json)
+	const routeSegments = (route: string) =>
+		(route.startsWith('/') ? route : `/${route}`).split('/').slice(1)
+	const pageRoute = routeSegments(path)
+	const specRoute = routeSegments(specPath)
+	const rapidocSpecUrl = (requestedPath: string) => {
+		const trailingSlash =
+			requestedPath.endsWith('/') && pageRoute.at(-1) !== ''
+		const folder = trailingSlash ? pageRoute : pageRoute.slice(0, -1)
 		let shared = 0
 		while (
 			shared < folder.length &&
