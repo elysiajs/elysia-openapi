@@ -25,6 +25,130 @@ const is = <T extends AnyElysia>(
 }
 
 describe('OpenAPI > toOpenAPISchema', () => {
+	for (const version of ['3.0.3', '3.1.2'] as const)
+		it(`keeps an explicit unknown body in OpenAPI ${version}`, () => {
+			const app = new Elysia().post(
+				'/',
+				{ body: t.Unknown() },
+				() => 'ok'
+			)
+			const { paths } = toOpenAPISchema(
+				app,
+				undefined,
+				undefined,
+				undefined,
+				version
+			)
+			const body = paths['/']?.post?.requestBody
+
+			expect(body).toHaveProperty('required', true)
+			expect(body).toHaveProperty('content.application/json.schema', {})
+		})
+
+	it('preserves unknown body annotations and omits undeclared bodies', () => {
+		const body = t.Unknown({ description: 'Raw payload' })
+		const app = new Elysia()
+			.post('/raw', { body }, () => 'ok')
+			.post('/none', () => 'ok')
+		const { paths } = toOpenAPISchema(app)
+
+		expect(paths['/raw']?.post?.requestBody).toHaveProperty(
+			'content.application/json.schema',
+			{ description: 'Raw payload' }
+		)
+		expect(paths['/none']?.post).toBeDefined()
+		expect(paths['/none']?.post?.requestBody).toBeUndefined()
+	})
+
+	it('defines the component referenced by an unknown body model', () => {
+		const app = new Elysia()
+			.model('RawPayload', t.Unknown())
+			.post('/', { body: 'RawPayload' }, () => 'ok')
+		const { paths, components } = toOpenAPISchema(app)
+		const ref = '#/components/schemas/RawPayload'
+
+		expect(paths['/']?.post?.requestBody).toHaveProperty(
+			'content.application/json.schema',
+			{ $ref: ref }
+		)
+		expect(components.schemas.RawPayload).toEqual({ $id: ref })
+	})
+
+	it('keeps unknown responses with default and explicit statuses', () => {
+		const app = new Elysia()
+			.get('/', { response: t.Unknown() }, () => 'ok')
+			.get('/created', { response: { 201: t.Unknown() } }, () => 'ok')
+		const { paths } = toOpenAPISchema(app)
+
+		expect(paths['/']?.get?.responses).toHaveProperty(
+			'200.content.application/json.schema',
+			{}
+		)
+		expect(paths['/created']?.get?.responses).toHaveProperty(
+			'201.content.application/json.schema',
+			{}
+		)
+	})
+
+	it('keeps unknown response bodies and headers on routes and merged guards', () => {
+		const response = withHeaders(t.Unknown(), { 'x-trace': t.Unknown() })
+		const app = new Elysia()
+			.get('/', { response }, () => 'ok')
+			.guard({ schema: 'merge', response })
+			.get('/guarded', () => 'ok')
+		const { paths } = toOpenAPISchema(app)
+
+		for (const path of ['/', '/guarded'])
+			expect(paths[path]?.get?.responses).toEqual({
+				200: {
+					description: 'Response for status 200',
+					content: { 'application/json': { schema: {} } },
+					headers: { 'x-trace': { schema: {} } }
+				}
+			})
+	})
+
+	it('keeps descriptions on unknown route and guard responses', () => {
+		const app = new Elysia()
+			.get(
+				'/',
+				{ response: t.Unknown({ description: 'Any' }) },
+				() => 'ok'
+			)
+			.guard({ response: t.Unknown({ description: 'Guarded' }) })
+			.get('/guarded', () => 'ok')
+		const { paths } = toOpenAPISchema(app)
+
+		for (const [path, description] of [
+			['/', 'Any'],
+			['/guarded', 'Guarded']
+		])
+			expect(paths[path]?.get?.responses).toEqual({
+				200: {
+					description,
+					content: { 'application/json': { schema: { description } } }
+				}
+			})
+	})
+
+	it('does not turn a merged guard description into a status', () => {
+		const app = new Elysia()
+			.guard({
+				schema: 'merge',
+				response: t.Unknown({ description: 'Guarded' })
+			})
+			.get('/', () => 'ok')
+
+		expect(toOpenAPISchema(app).paths['/']?.get?.responses).toEqual({
+			200: {
+				description: 'Guarded',
+				content: {
+					'application/json': { schema: { description: 'Guarded' } }
+				}
+			}
+		})
+	})
+
 	it('work', () => {
 		const app = new Elysia().get('/user', () => 'hello')
 

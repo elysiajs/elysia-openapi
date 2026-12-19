@@ -65,19 +65,25 @@ export const getPossiblePath = (path: string): string[] => {
 	return paths
 }
 
-const isValidSchema = (schema: any): schema is TSchema =>
+const hasSchemaKeywords = (schema: TSchema) =>
+	schema.type !== undefined ||
+	schema.properties !== undefined ||
+	schema.items !== undefined ||
+	schema.anyOf !== undefined ||
+	schema.allOf !== undefined ||
+	schema.oneOf !== undefined ||
+	schema.$ref !== undefined ||
+	schema.enum !== undefined ||
+	schema.const !== undefined ||
+	schema.not !== undefined ||
+	schema.$schema !== undefined
+
+// Generated references use Unknown and {} for missing schemas.
+const isReferenceSchema = (schema: any): schema is TSchema =>
 	schema &&
 	typeof schema === 'object' &&
 	((schema['~kind'] && schema['~kind'] !== 'Unknown') ||
-		schema.type ||
-		schema.properties ||
-		schema.items ||
-		schema.anyOf ||
-		schema.allOf ||
-		schema.oneOf ||
-		schema.$ref ||
-		schema.enum ||
-		schema.const !== undefined)
+		hasSchemaKeywords(schema))
 
 export const getLoosePath = (path: string) => {
 	if (path.charCodeAt(path.length - 1) === 47)
@@ -208,27 +214,19 @@ const mergeObjectSchemas = (
 	}
 }
 
-/**
- * Check if a value is a TypeBox schema (vs a status code object)
- * Uses the TypeBox Kind symbol which all schemas have.
- *
- * This method distinguishes between:
- * - TypeBox schemas: Have the Kind symbol (unions, intersects, objects, etc.)
- * - Status code objects: Plain objects with numeric keys like { 200: schema, 404: schema }
- */
 const isTSchema = (value: any): value is TSchema => {
 	if (!value || typeof value !== 'object') return false
-
 	if (value['~standard']) return false
+	if (value['~kind']) return true
 
-	// Additional check: if it's an object with only numeric keys, it's likely a status code map
-	const keys = Object.keys(value)
-	if (keys.length > 0 && keys.every((k) => !isNaN(Number(k)))) {
-		return false
-	}
-
-	return isValidSchema(value)
+	return hasSchemaKeywords(value)
 }
+
+const isResponseMap = (value: any) =>
+	!!value &&
+	typeof value === 'object' &&
+	!isTSchema(value) &&
+	!value['~standard']
 
 /**
  * Normalize string schema references to TRef nodes for proper merging
@@ -255,6 +253,7 @@ const mergeSchemaProperty = (
 ): TSchema | string | undefined => {
 	if (!existing) return incoming
 	if (!incoming) return existing
+	if (existing === incoming) return existing
 
 	// Normalize string references to TRef nodes so they can be merged
 	let existingSchema = normalizeSchemaReference(existing)
@@ -480,20 +479,10 @@ const mergeStandaloneValidators = (
 		merged.params = normalizeSchemaReference(merged.params)
 	if (typeof merged.cookie === 'string')
 		merged.cookie = normalizeSchemaReference(merged.cookie)
-	if (merged.response && typeof merged.response !== 'string') {
-		// Normalize string references in status code objects
-		const response = merged.response as any
-		if ('type' in response || '$ref' in response) {
-			// It's a schema, not a status code object
-			if (typeof response === 'string')
-				merged.response = normalizeSchemaReference(response)
-		} else {
-			// It's a status code object, normalize each value
-			for (const [status, schema] of Object.entries(response))
-				if (typeof schema === 'string')
-					response[status] = normalizeSchemaReference(schema)
-		}
-	}
+	if (isResponseMap(merged.response))
+		for (const [status, schema] of Object.entries(merged.response))
+			if (typeof schema === 'string')
+				merged.response[status] = normalizeSchemaReference(schema)
 
 	return merged
 }
@@ -554,20 +543,9 @@ export const unwrapSchema = (
 
 	if (typeof schema === 'string') schema = toRef(schema)
 
-	if (!(schema as any)?.['~standard'] && isValidSchema(schema))
+	if (isTSchema(schema))
 		return normalizeSchemaForOpenAPIVersion(
 			enumToOpenApi(schema as TSchema),
-			openapiVersion
-		)
-
-	// Already unwrapped by merging standalone validators
-	if (
-		!(schema as any)?.['~standard'] &&
-		// @ts-ignore
-		(schema.$schema || schema.type || schema.properties || schema.items)
-	)
-		return normalizeSchemaForOpenAPIVersion(
-			schema as OpenAPIV3.SchemaObject,
 			openapiVersion
 		)
 
@@ -1196,30 +1174,25 @@ export function toOpenAPISchema(
 
 				if (!refer) continue
 
-				if (!hooks.body && isValidSchema(refer.body))
+				if (!hooks.body && isReferenceSchema(refer.body))
 					hooks.body = refer.body as any
 
-				if (!hooks.query && isValidSchema(refer.query))
+				if (!hooks.query && isReferenceSchema(refer.query))
 					hooks.query = refer.query as any
 
-				if (!hooks.params && isValidSchema(refer.params))
+				if (!hooks.params && isReferenceSchema(refer.params))
 					hooks.params = refer.params as any
 
-				if (!hooks.headers && isValidSchema(refer.headers))
+				if (!hooks.headers && isReferenceSchema(refer.headers))
 					hooks.headers = refer.headers as any
 
 				if (refer.response)
 					for (const [status, schema] of Object.entries(
 						refer.response
 					))
-						if (isValidSchema(schema)) {
+						if (isReferenceSchema(schema)) {
 							if (!hooks.response) hooks.response = {}
-							else if (
-								typeof hooks.response !== 'object' ||
-								(hooks.response as TSchema).type ||
-								(hooks.response as TSchema).$ref ||
-								(hooks.response as any)['~standard']
-							)
+							else if (!isResponseMap(hooks.response))
 								hooks.response = {
 									200: hooks.response as any
 								}
@@ -1476,11 +1449,7 @@ export function toOpenAPISchema(
 		if (hooks.response) {
 			operation.responses = {}
 
-			if (
-				typeof hooks.response === 'object' &&
-				!isTSchema(hooks.response) &&
-				!(hooks.response as any)['~standard']
-			) {
+			if (isResponseMap(hooks.response)) {
 				for (let [status, schema] of Object.entries(hooks.response)) {
 					const response = toResponseObject(
 						schema as InputSchema['body'],
