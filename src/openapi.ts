@@ -836,54 +836,17 @@ const normalizeNullableSchemaForOAS30 = (schema: unknown): unknown => {
 	return normalized
 }
 
-const NULL_UNION_SHARED_KEYWORDS = [
-	'const',
-	'enum',
-	'nullable',
-	'discriminator',
-	'$ref',
-	'$dynamicRef',
-	'$recursiveRef',
-	'allOf',
-	'anyOf',
-	'oneOf',
-	'not',
-	'if',
-	'then',
-	'else'
-]
-
-// Scope keywords can stay on the parent but cannot move there from a branch.
-const NULL_UNION_BRANCH_KEYWORDS = new Set([
-	...NULL_UNION_SHARED_KEYWORDS,
-	'$id',
-	'$schema',
-	'$vocabulary',
-	'$anchor',
-	'$dynamicAnchor',
-	'$recursiveAnchor',
-	'$defs',
-	'definitions'
+// Moving branch keywords next to outer constraints can change their meaning.
+const SAFE_NULL_UNION_OUTER_KEYS = new Set([
+	'$schema', '$id', '$defs', 'definitions', '$comment',
+	'title', 'description', 'default', 'example', 'examples',
+	'deprecated', 'readOnly', 'writeOnly', 'xml', 'externalDocs'
 ])
 
-// Adjacent keywords interact, e.g. properties changes what additionalProperties sees.
-const NULL_UNION_OUTER_KEYWORDS = new Set([
-	...NULL_UNION_SHARED_KEYWORDS,
-	'type',
-	'properties',
-	'patternProperties',
-	'propertyNames',
-	'additionalProperties',
-	'unevaluatedProperties',
-	'dependentSchemas',
-	'dependencies',
-	'items',
-	'prefixItems',
-	'additionalItems',
-	'contains',
-	'minContains',
-	'maxContains',
-	'unevaluatedItems'
+// These can constrain null itself or change the scope of a schema.
+const UNSAFE_NULL_UNION_BRANCH_KEYS = new Set([
+	'const', 'enum', 'nullable', 'discriminator',
+	'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'definitions'
 ])
 
 const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
@@ -907,20 +870,26 @@ const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 
 		if (key === 'oneOf' && entries.length !== 2) return
 		for (const name of Object.keys(normalized))
-			if (name !== key && NULL_UNION_OUTER_KEYWORDS.has(name)) return
+			if (
+				name !== key &&
+				!name.startsWith('~') &&
+				!name.startsWith('x-') &&
+				!SAFE_NULL_UNION_OUTER_KEYS.has(name)
+			)
+				return
 
 		let nonNull: Record<string, unknown> | undefined
 		for (const entry of entries) {
-			if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return
+			if (typeof entry?.type !== 'string' || !Object.hasOwn(entry, 'type'))
+				return
 
-			const keys = Object.keys(entry)
-			if (!keys.includes('type') || typeof entry.type !== 'string') return
-			for (const name of keys) {
+			for (const name of Object.keys(entry)) {
 				if (name === 'type' || name.startsWith('~')) continue
 				if (
 					entry.type === 'null' ||
-					NULL_UNION_BRANCH_KEYWORDS.has(name) ||
-					normalized[name] !== undefined
+					UNSAFE_NULL_UNION_BRANCH_KEYS.has(name) ||
+					(name.startsWith('$') && name !== '$comment') ||
+					(Object.hasOwn(normalized, name) && normalized[name] !== undefined)
 				)
 					return
 			}
@@ -958,7 +927,7 @@ const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 			continue
 		}
 
-		if (SCHEMA_OR_BOOL_KEYS.has(key) || key === 'unevaluatedItems') {
+		if (SCHEMA_OR_BOOL_KEYS.has(key)) {
 			if (value && typeof value === 'object') {
 				if (Array.isArray(value))
 					normalized[key] = value.map((item) =>

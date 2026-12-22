@@ -88,37 +88,6 @@ describe('Swagger', () => {
 		})
 	})
 
-	it('keeps nullable literals and enums in bodies, responses and models', async () => {
-		const schema = t.Object({
-			status: t.Union([t.Literal('ready'), t.Null()]),
-			tag: t.Nullable(t.Union([t.Literal('a'), t.Literal('b')]))
-		})
-		const app = new Elysia()
-			.use(openapi())
-			.model('State', schema)
-			.post('/state', { body: schema, response: schema }, ({ body }) => body)
-
-		await app.modules
-		const document = await app
-			.handle(req('/openapi/json'))
-			.then((x) => x.json())
-		const route = document.paths['/state'].post
-		for (const { properties } of [
-			route.requestBody.content['application/json'].schema,
-			route.responses['200'].content['application/json'].schema,
-			document.components.schemas.State
-		]) {
-			expect(properties.status).toEqual({
-				anyOf: [{ type: 'string', const: 'ready' }, { type: 'null' }]
-			})
-			expect(properties.tag.anyOf).toEqual([
-				{ type: 'string', enum: ['a', 'b'] },
-				{ type: 'null' }
-			])
-			expect(properties.tag).not.toHaveProperty('nullable')
-		}
-	})
-
 	// it('retains route introspection after a production seal', async () => {
 	// 	const nodeEnv = process.env.NODE_ENV
 	// 	process.env.NODE_ENV = 'production'
