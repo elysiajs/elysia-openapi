@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { Elysia, t } from 'elysia'
+import { Elysia, t, type AnySchema } from 'elysia'
 import type { AnyElysia } from 'elysia/base'
 
 import { toOpenAPISchema, withHeaders } from '../../src/openapi'
@@ -25,6 +25,98 @@ const is = <T extends AnyElysia>(
 }
 
 describe('OpenAPI > toOpenAPISchema', () => {
+	it('keeps explicit unknown request bodies and component models', () => {
+		const body = t.Unknown({ description: 'Raw payload' })
+		const app = new Elysia()
+			.model('RawPayload', t.Unknown())
+			.post('/bare', { body: t.Unknown() }, () => 'ok')
+			.post('/desc', { body }, () => 'ok')
+			.post('/ref', { body: 'RawPayload' }, () => 'ok')
+		const { paths, components } = toOpenAPISchema(app)
+		const requestBody = (path: string) => paths[path]?.post?.requestBody
+		const schema = 'content.application/json.schema'
+		const ref = '#/components/schemas/RawPayload'
+
+		expect(requestBody('/bare')).toHaveProperty('required', true)
+		expect(requestBody('/bare')).toHaveProperty(schema, {})
+		expect(requestBody('/desc')).toHaveProperty(schema, {
+			description: 'Raw payload'
+		})
+		expect(requestBody('/ref')).toHaveProperty(schema, { $ref: ref })
+		expect(components.schemas.RawPayload).toEqual({ $id: ref })
+	})
+
+	const tracedUnknown = withHeaders(t.Unknown(), { 'x-trace': t.Unknown() })
+	const tracedResponse = {
+		200: {
+			description: 'Response for status 200',
+			content: { 'application/json': { schema: {} } },
+			headers: { 'x-trace': { schema: {} } }
+		}
+	}
+	const describedResponse = (description: string) => ({
+		200: {
+			description,
+			content: { 'application/json': { schema: { description } } }
+		}
+	})
+
+	it('keeps explicit unknown responses, statuses, descriptions and headers', () => {
+		const response = t.Unknown({ description: 'Any' })
+		const app = new Elysia()
+			.get('/bare', { response: t.Unknown() }, () => 'ok')
+			.get('/created', { response: { 201: t.Unknown() } }, () => 'ok')
+			.get('/desc', { response }, () => 'ok')
+			.get('/headers', { response: tracedUnknown }, () => 'ok')
+		const { paths } = toOpenAPISchema(app)
+		const content = { 'application/json': { schema: {} } }
+
+		expect(paths['/bare']?.get?.responses).toEqual({
+			200: { description: 'Response for status 200', content }
+		})
+		expect(paths['/created']?.get?.responses).toEqual({
+			201: { description: 'Response for status 201', content }
+		})
+		expect(paths['/desc']?.get?.responses).toEqual(describedResponse('Any'))
+		expect(paths['/headers']?.get?.responses).toEqual(tracedResponse)
+	})
+
+	const guarded = (...responses: AnySchema[]) => {
+		const app = new Elysia()
+		for (const response of responses)
+			app.guard({ schema: 'merge', response })
+
+		const { paths } = toOpenAPISchema(app.get('/', () => 'ok'))
+		return paths['/']?.get?.responses
+	}
+
+	it('preserves unknown descriptions and headers on a single merged guard', () => {
+		const response = t.Unknown({ description: 'Guarded' })
+		expect(guarded(response)).toEqual(describedResponse('Guarded'))
+		expect(guarded(tracedUnknown)).toEqual(tracedResponse)
+	})
+
+	it('treats bare unknown as an identity when merging guards', () => {
+		const traced = withHeaders(t.String(), { 'x-trace': t.String() })
+		const expected = {
+			200: {
+				description: 'Response for status 200',
+				content: { 'text/plain': { schema: { type: 'string' } } },
+				headers: { 'x-trace': { schema: { type: 'string' } } }
+			}
+		} as const
+
+		expect(guarded(traced, t.Unknown())).toEqual(expected)
+		expect(guarded(t.Unknown(), traced)).toEqual(expected)
+		const schema = '200.content.application/json.schema'
+		expect(guarded(t.Unknown(), t.Unknown())).toHaveProperty(schema, {})
+
+		const object = t.Object({ a: t.String() })
+		const extra = t.Unknown({ description: 'Extra' })
+		expect(guarded(object, t.Unknown())).toHaveProperty(schema, object)
+		expect(guarded(object, extra)).toHaveProperty(schema)
+	})
+
 	it('work', () => {
 		const app = new Elysia().get('/user', () => 'hello')
 
