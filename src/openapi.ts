@@ -836,6 +836,19 @@ const normalizeNullableSchemaForOAS30 = (schema: unknown): unknown => {
 	return normalized
 }
 
+// Moving branch keywords next to outer constraints can change their meaning.
+const SAFE_NULL_UNION_OUTER_KEYS = new Set([
+	'$schema', '$id', '$defs', 'definitions', '$comment',
+	'title', 'description', 'default', 'example', 'examples',
+	'deprecated', 'readOnly', 'writeOnly', 'xml', 'externalDocs', 'headers', 'error'
+])
+
+// These can constrain null itself or change the scope of a schema.
+const UNSAFE_NULL_UNION_BRANCH_KEYS = new Set([
+	'const', 'enum', 'nullable', 'discriminator',
+	'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'definitions'
+])
+
 const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 	if (!schema || typeof schema !== 'object') return schema
 
@@ -845,23 +858,51 @@ const normalizeNullableSchemaForOAS31 = (schema: unknown): unknown => {
 	const normalized = { ...(schema as Record<string, unknown>) }
 
 	const rewriteNullUnion = (key: 'anyOf' | 'oneOf') => {
-		if (!Array.isArray(normalized[key])) return
+		const entries = normalized[key]
+		if (
+			!Array.isArray(entries) ||
+			!entries.some((entry) => entry?.type === 'null')
+		)
+			return
 
-		const entries = normalized[key] as Array<Record<string, unknown>>
-		const nullEntries = entries.filter((entry) => entry?.type === 'null')
-		if (nullEntries.length === 0) return
+		// Ajv rejects the legacy nullable flag on a union without a top-level type.
+		if (normalized.nullable === true) delete normalized.nullable
 
-		const nonNullEntries = entries.filter((entry) => entry?.type !== 'null')
-		if (nonNullEntries.length !== 1) return
+		if (key === 'oneOf' && entries.length !== 2) return
+		for (const name of Object.keys(normalized))
+			if (
+				name !== key &&
+				!name.startsWith('~') &&
+				!name.startsWith('x-') &&
+				!SAFE_NULL_UNION_OUTER_KEYS.has(name)
+			)
+				return
 
-		const [nonNull] = nonNullEntries
-		const nonNullType = nonNull?.type
+		let nonNull: Record<string, unknown> | undefined
+		for (const entry of entries) {
+			if (typeof entry?.type !== 'string' || !Object.hasOwn(entry, 'type'))
+				return
 
-		if (typeof nonNullType !== 'string') return
+			for (const name of Object.keys(entry)) {
+				if (name === 'type' || name.startsWith('~')) continue
+				if (
+					entry.type === 'null' ||
+					UNSAFE_NULL_UNION_BRANCH_KEYS.has(name) ||
+					(name.startsWith('$') && name !== '$comment') ||
+					(Object.hasOwn(normalized, name) && normalized[name] !== undefined)
+				)
+					return
+			}
+
+			if (entry.type === 'null') continue
+			if (nonNull) return
+			nonNull = entry
+		}
+		if (!nonNull) return
 
 		delete normalized[key]
 		Object.assign(normalized, nonNull)
-		normalized.type = [nonNullType, 'null']
+		normalized.type = [nonNull.type, 'null']
 	}
 
 	rewriteNullUnion('anyOf')
