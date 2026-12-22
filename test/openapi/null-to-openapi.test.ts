@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { t } from 'elysia'
 import { z } from 'zod'
 
-import { nullToOpenApi, unwrapSchema } from '../../src/openapi'
+import { nullToOpenApi, unwrapSchema, withHeaders } from '../../src/openapi'
 
 describe('OpenAPI > nullToOpenAPI', () => {
 	it('converts nullable union to nullable:true for OAS 3.0', () => {
@@ -44,16 +44,18 @@ describe('OpenAPI > nullToOpenAPI', () => {
 		const unset = { ...nil, description: 'Unset' }
 
 		it('keeps nullable literals and enums as unions', () => {
+			const literal = t.Nullable(t.Literal('ready'))
 			for (const schema of [
 				t.Union([t.Literal('ready'), t.Null()]),
 				t.Union([t.Null(), t.Literal(0)]),
 				t.Union([t.Literal(false), t.Null()]),
-				t.Nullable(t.Literal('ready'))
+				literal
 			]) {
 				const result = normalize(schema)
 				expect(result).toHaveProperty('anyOf', schema.anyOf)
 				expect(result).not.toHaveProperty('nullable')
 			}
+			expect(literal).toHaveProperty('nullable', true)
 			const tags = t.Nullable(t.Union([t.Literal('a'), t.Literal('b')]))
 			const result = unwrapSchema(tags, undefined, 'input', '3.1.2')
 			expect(result).toHaveProperty('anyOf', [{ ...string, enum: ['a', 'b'] }, nil])
@@ -79,6 +81,12 @@ describe('OpenAPI > nullToOpenAPI', () => {
 			expect(result).not.toHaveProperty('anyOf')
 
 			const type = ['string', 'null']
+			const headers = { 'x-request-id': t.String() }
+			const response = withHeaders(t.Nullable(t.String()), headers)
+			const body = unwrapSchema(response, undefined, 'output', '3.1.2')
+			expect(body).toMatchObject({ type, headers })
+			expect(body).not.toHaveProperty('anyOf')
+
 			expect(normalize({ oneOf: [nil, string] })).toEqual({ type })
 			const anyOf = [{ ...string, minLength: 1 }, { ...nil, '~kind': 'Null' }]
 			const schema = { title: 'Code', anyOf }
@@ -95,6 +103,7 @@ describe('OpenAPI > nullToOpenAPI', () => {
 				{ anyOf: [{ ...string, $id: 'name' }, nil] },
 				t.Union([t.String({ nullable: false }), t.Null()]),
 				{ anyOf: [string, unset] },
+				{ anyOf: [string, { type: 'number' }, nil] },
 				{ oneOf: [string, nil, nil] }
 			])
 				expect(normalize(schema)).toEqual(schema)

@@ -840,7 +840,7 @@ const normalizeNullableSchemaForOAS30 = (schema: unknown): unknown => {
 const SAFE_NULL_UNION_OUTER_KEYS = new Set([
 	'$schema', '$id', '$defs', 'definitions', '$comment',
 	'title', 'description', 'default', 'example', 'examples',
-	'deprecated', 'readOnly', 'writeOnly', 'xml', 'externalDocs'
+	'deprecated', 'readOnly', 'writeOnly', 'xml', 'externalDocs', 'headers'
 ])
 
 // These can constrain null itself or change the scope of a schema.
