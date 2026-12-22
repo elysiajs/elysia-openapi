@@ -160,6 +160,7 @@ const mergeObjectSchemas = (
 				}
 
 	let newSchema: TObject
+	let merged = false
 	const notObjects = <TSchema[]>[]
 
 	let additionalPropertiesIsTrue = false
@@ -197,9 +198,10 @@ const mergeObjectSchemas = (
 				...(schema.required ?? [])
 			]
 		} as TObject
+		merged = true
 	}
 
-	if (newSchema!) {
+	if (merged && newSchema!) {
 		if (newSchema.required)
 			newSchema.required = [...new Set(newSchema.required)]
 
@@ -220,6 +222,13 @@ const isTSchema = (value: any): value is TSchema => {
 	if (value['~kind']) return true
 
 	return hasSchemaKeywords(value)
+}
+
+const isUnconstrainedSchema = (schema: TSchema) => {
+	if (typeof schema !== 'object' || schema === null) return false
+	for (const key in schema)
+		if (key !== '$schema' && key !== '~kind') return false
+	return true
 }
 
 const isResponseMap = (value: any) =>
@@ -280,6 +289,11 @@ const mergeSchemaProperty = (
 
 	if (!incomingSchema) return existingSchema
 	if (!existingSchema) return incomingSchema
+
+	if (isUnconstrainedSchema(existingSchema) && isTSchema(incomingSchema))
+		return incomingSchema
+	if (isUnconstrainedSchema(incomingSchema) && isTSchema(existingSchema))
+		return existingSchema
 
 	// If both are object schemas, merge them
 	const { schema: mergedSchema, notObjects } = mergeObjectSchemas([

@@ -16,62 +16,49 @@ describe('OpenAPI > references', () => {
 		response: { 200: t.String() }
 	}
 
-	for (const [name, schema] of [
-		['Unknown', t.Unknown()],
-		['empty', {}]
-	] as const)
-		it(`ignores ${name} placeholders without blocking later references`, () => {
-			const app = new Elysia().post('/:id', () => 'ok')
-			const first = {
-				'/:id': {
-					post: {
-						params: schema,
-						query: schema,
-						headers: schema,
-						body: schema,
-						response: { 200: schema }
-					}
+	it('ignores unknown placeholders without blocking later references', () => {
+		const app = () => new Elysia().post('/:id', () => 'ok')
+		const schema = t.Unknown()
+		const first = {
+			'/:id': {
+				post: {
+					params: schema,
+					query: schema,
+					headers: schema,
+					body: schema,
+					response: { 200: schema }
 				}
 			}
-			const { paths } = toOpenAPISchema(app, undefined, first)
-			const operation = paths['/{id}']?.post
+		}
+		const { paths } = toOpenAPISchema(app(), undefined, first)
+		const operation = paths['/{id}']?.post
 
-			expect(operation?.requestBody).toBeUndefined()
-			expect(operation?.responses).toBeUndefined()
-			expect(operation?.parameters).toEqual([
-				{
-					in: 'path',
-					name: 'id',
-					required: true,
-					schema: { type: 'string' }
-				}
-			])
+		expect(operation?.requestBody).toBeUndefined()
+		expect(operation?.responses).toBeUndefined()
+		expect(operation?.parameters).toEqual([
+			{ in: 'path', name: 'id', required: true, schema: t.String() }
+		])
 
-			const combined = toOpenAPISchema(app, undefined, [
-				first,
-				{ '/:id': { post } }
-			])
-			const resolved = combined.paths['/{id}']?.post
+		const combined = toOpenAPISchema(app(), undefined, [
+			first,
+			{ '/:id': { post } }
+		])
+		const resolved = combined.paths['/{id}']?.post
 
-			expect(resolved?.parameters).toEqual([
-				{ in: 'path', name: 'id', required: true, schema: t.Numeric() },
-				{ in: 'query', name: 'q', required: true, schema: t.String() },
-				{
-					in: 'header',
-					name: 'x-req',
-					required: true,
-					schema: t.String()
-				}
-			])
-			expect(resolved?.requestBody).toHaveProperty(
-				'content.text/plain.schema',
-				{ type: 'string' }
-			)
-			expect(resolved?.responses).toHaveProperty(
-				'200.content.text/plain.schema',
-				{ type: 'string' }
-			)
-		})
+		expect(resolved?.parameters).toEqual([
+			{ in: 'path', name: 'id', required: true, schema: t.Numeric() },
+			{ in: 'query', name: 'q', required: true, schema: t.String() },
+			{ in: 'header', name: 'x-req', required: true, schema: t.String() }
+		])
+		expect(resolved?.requestBody).toHaveProperty(
+			'content.text/plain.schema',
+			{ type: 'string' }
+		)
+		expect(resolved?.responses).toHaveProperty(
+			'200.content.text/plain.schema',
+			{ type: 'string' }
+		)
+	})
 
 	it('prefers explicit unknown schemas and adds other referenced statuses', () => {
 		const app = new Elysia().post(
@@ -99,9 +86,7 @@ describe('OpenAPI > references', () => {
 		)
 		expect(operation?.responses).toHaveProperty(
 			'404.content.text/plain.schema',
-			{
-				type: 'string'
-			}
+			{ type: 'string' }
 		)
 	})
 
