@@ -51,8 +51,9 @@ describe('OpenAPI > nullToOpenAPI', () => {
 				t.Union([t.Literal(false), t.Null()]),
 				literal
 			]) {
+				const expected = structuredClone(schema.anyOf)
 				const result = normalize(schema)
-				expect(result).toHaveProperty('anyOf', schema.anyOf)
+				expect(result).toHaveProperty('anyOf', expected)
 				expect(result).not.toHaveProperty('nullable')
 			}
 			expect(literal).toHaveProperty('nullable', true)
@@ -81,6 +82,11 @@ describe('OpenAPI > nullToOpenAPI', () => {
 			expect(result).not.toHaveProperty('anyOf')
 
 			const type = ['string', 'null']
+			const input = normalize(t.Nullable(t.String(), { error: 'Invalid' }))
+			expect(input).toMatchObject({ type, error: 'Invalid' })
+			expect(input).not.toHaveProperty('anyOf')
+			expect(input).not.toHaveProperty('nullable')
+
 			const headers = { 'x-request-id': t.String() }
 			const response = withHeaders(t.Nullable(t.String()), headers)
 			const body = unwrapSchema(response, undefined, 'output', '3.1.2')
