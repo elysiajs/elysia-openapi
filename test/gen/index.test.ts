@@ -931,6 +931,44 @@ export type App = typeof app;`
 			expect(reference[path].get).toEqual(plain['/r0'].get)
 	})
 
+	// a macro with `meta` adds `& { meta: ... }` to every route it's on
+	it('ignores macro meta on a route', () => {
+		const route = (meta = '') => `{
+			body: unknown;
+			params: {};
+			query: unknown;
+			headers: unknown;
+			response: {
+				200: { meta: string; };
+			};
+			error: never;${meta}
+		}`
+
+		const plain = declarationToJSONSchema(`r0: { get: ${route()}; };`)
+		const reference = declarationToJSONSchema(`
+			r0: {
+				get: ${route()} & {
+					meta: {
+						live: true;
+					};
+				};
+			};
+			r1: {
+				get: ${route(' meta: { live: true; };')};
+			};
+			meta: {
+				get: ${route()};
+			};
+		`)
+
+		expect(Object.keys(reference)).toEqual(['/r0', '/r1', '/meta'])
+		for (const path of ['/r0', '/r1', '/meta'])
+			expect(reference[path].get).toEqual(plain['/r0'].get)
+		expect(plain['/r0'].get.response['200']).toMatchObject({
+			properties: { meta: { type: 'string' } }
+		})
+	})
+
 	// a mapped route type folds `~` members into the route itself
 	it('ignores internal members declared on a route', () => {
 		const route = (internal = '') => `{
@@ -1608,5 +1646,28 @@ export {};`
 		expect(
 			declarationToReference(declaration, 'app')!['/id/:id'].get.response
 		).toEqual({ 200: { type: 'string', pattern: '^bought .*$' } })
+	})
+})
+
+describe('Gen > Outside project root', () => {
+	// an import outside projectRoot, eg. through tsconfig `paths`, must not leave a declaration beside it
+	it('emits a file reached outside projectRoot into the temp folder', () => {
+		const projectRoot = `${import.meta.dir}/outside/app`
+		const leaked = `${import.meta.dir}/outside/shared.d.ts`
+
+		const reference = serializable(
+			fromTypes('index.ts', {
+				projectRoot,
+				tmpRoot: `${require('os').tmpdir()}/.ElysiaAutoOpenAPI-outside`,
+				silent: true
+			})()
+		) as any
+
+		expect(require('fs').existsSync(leaked)).toBe(false)
+		expect(reference['/greet'].get.response[200]).toEqual({
+			type: 'object',
+			required: ['hello'],
+			properties: { hello: { type: 'string' } }
+		})
 	})
 })
