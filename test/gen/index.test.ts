@@ -1,10 +1,13 @@
-import { describe, it, expect } from 'bun:test'
+import { describe, it, expect, setDefaultTimeout } from 'bun:test'
 
 import {
 	declarationToJSONSchema,
 	declarationToReference,
 	fromTypes
 } from '../../src/gen'
+
+// `fromTypes` runs `tsc`, which can take over 5 seconds on a slow machine
+setDefaultTimeout(30_000)
 
 const serializable = (
 	a: Record<string, unknown> | undefined
